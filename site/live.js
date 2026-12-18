@@ -1,7 +1,7 @@
 function renderStandings(rank){
   const panel=document.getElementById('standings');
   const summary=panel.querySelector('summary');
-  summary.textContent='KBO 팀 순위 · '+rank.date+' 수집';
+  summary.textContent='KBO 팀 순위 · '+rank.date+(rank.collected_at?' '+new Date(rank.collected_at).toLocaleTimeString('ko-KR',{hour12:false,timeZone:'Asia/Seoul'}):'')+' 수집';
   const rows=rank.teams.map((t,i)=>{
     const row=document.createElement('div');
     row.textContent=(i+1)+'위  '+t.team+'   '+t.wins+'승 '+t.losses+'패 · 승률 '+Number(t.win_pct).toFixed(3);
@@ -41,9 +41,11 @@ function watchKbo(page,apply){
     if(busy)return;
     busy=true;
     try{
-      const hash=JSON.parse(await read(base+'manifest.json'))[page];
+      const slot=Math.floor(Date.now()/60000)%12;
+      const hash=JSON.parse(await read(base+'minute-'+slot+'.json'))[page];
+      if(!/^[a-f0-9]{64}$/.test(hash))throw Error('Invalid pointer');
       note.textContent='';
-      if(hash!==current)await accept(await read(base+page+'.json'),hash);
+      if(hash!==current)await accept(await read(base+hash+'.json'),hash);
     }catch{
       note.textContent=current?'최근 확인한 자료입니다. 최신 자료를 다시 확인합니다.':'자료를 불러올 수 없습니다. 잠시 후 다시 시도합니다.';
     }finally{busy=false;}

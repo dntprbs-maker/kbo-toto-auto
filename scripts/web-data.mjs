@@ -25,7 +25,11 @@ for(const page of ['index','statiz','odds']){
   if(/[<>]/.test(body))throw Error('Unexpected markup');
   manifest[page]=createHash('sha256').update(body).digest('hex');
   fs.writeFileSync(out+'/'+page+'.json',body);
+  if(!build)fs.writeFileSync(out+'/'+manifest[page]+'.json',body);
   console.log(page,days.length,rank.date,manifest[page].slice(0,10));
 }
 fs.writeFileSync(out+'/manifest.json',JSON.stringify(manifest));
+// Raw GitHub caches URLs for five minutes, including cache-busted query strings.
+// Each small pointer is reused after 12 minutes. Payload names are immutable.
+if(!build)for(let i=0;i<12;i++)fs.writeFileSync(out+'/minute-'+i+'.json',JSON.stringify(manifest));
 if(!build)fs.writeFileSync(out+'/vercel.json',JSON.stringify({git:{deploymentEnabled:false}}));
