@@ -7,5 +7,6 @@
     }
   },
   "buildCommand": "node scripts/web-data.mjs --build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "ignoreCommand": "exit 1"
 }
