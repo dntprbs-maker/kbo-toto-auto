@@ -22,7 +22,7 @@ td:nth-child(2){font-weight:bold;color:#12645d}
 <main><header><strong>KBL　/　남자 프로농구</strong><h1>경기 분석</h1><div id="stats"></div><small>정규시즌 · 경기 전 예측만 집계</small></header>
 <div id="compare"><b>방식별 모의 성적</b>
 <table><thead><tr><th>방식</th><th>적중률</th><th>적중/정산</th><th>관망</th><th>누적 손익</th></tr></thead><tbody id="totals"></tbody></table>
-<small id="risk"></small>
+<details><summary>적중한 경기의 평균 배당과 손익분기점</summary><div id="means" style="white-space:pre-line"></div><small>같은 점수로 실험했을 때 정산 건수 ÷ 적중 건수가 본전에 필요한 평균 배당입니다. 표시값은 소수 둘째 자리로 반올림합니다.</small></details><small id="risk"></small>
 <details open><summary>승패 확률별 실제 적중률</summary><div id="bands"></div><small>관망을 포함한 전체 승패 예측 중 종료 경기 기준입니다. 표본이 적을수록 결과가 크게 달라질 수 있습니다.</small></details>
 <details><summary>모의 실험과 관망 기준</summary>각 방식에 독립적으로 가상 1,000점씩 적용합니다. 승패는 예측 확률 60% 이상, 핸디캡은 예상 홈 점수 차에 홈 핸디캡을 더한 값의 절댓값이 4점 이상, 언더오버는 예상 합계와 기준이 6점 이상 차이 날 때 기록합니다. 임시 실험 기준이며 성능은 검증 중입니다. 양 팀의 직전 최대 10경기 득점과 상대 실점 평균에 홈 +1점, 원정 −1점을 반영합니다. 각 팀 5경기 미만 또는 배당 미확인은 관망합니다. 경기 전 36시간 이내에 다시 평가하고 최초 모의 선택과 배당을 고정합니다. 관망·환급·결과 대기는 적중률에서 제외합니다. 적중 시 배당에서 원금을 뺀 이익, 실패 시 −1,000점, 동점 기준 환급은 0점입니다. 최대 하락은 경기 시작순 누적 점수의 고점 대비 최대 감소입니다.</details></div>
 <nav><button>오늘</button><button>예정</button><button>결과</button><button>예측 기록</button></nav>
@@ -38,7 +38,7 @@ const rate=(n,d)=>d?(100*n/d).toFixed(1)+'%':'—';
 const points=n=>(n>0?'+':'')+n.toLocaleString('ko-KR')+'점';
 function compare(games,scored){
  $('totals').replaceChildren();
- const notes=[];
+ const notes=[],means=[];
  for(const [key,name] of Object.entries(types)){
    const a=games.map(g=>g.sim?.[key]).filter(Boolean);
    const done=a.filter(e=>['적중','미적중'].includes(e.outcome));
@@ -47,8 +47,11 @@ function compare(games,scored){
    for(const e of done){net+=e.net;peak=Math.max(peak,net);drop=Math.max(drop,peak-net)}
    const row=$('totals').insertRow();
    for(const value of [name,rate(hits,done.length),hits+'/'+done.length,a.filter(e=>e.reason).length,points(net)])row.insertCell().textContent=value;
+   const mean=done.filter(e=>e.outcome==='적중').reduce((sum,e)=>sum+e.odds[e.side],0)/hits;
+   means.push(name+'　'+(hits?'평균 '+mean.toFixed(2)+'배 · 본전 '+(done.length/hits).toFixed(2)+'배':'적중 기록 없음'));
    notes.push(name+' '+a.filter(e=>e.stake&&!e.outcome).length+'건 / '+points(drop));
  }
+ $('means').textContent=means.join('\n');
  $('risk').textContent='결과 대기 / 최대 하락 · '+notes.join(' · ');
  $('bands').textContent=[50,60,70,80,90].map(lo=>{
    const a=scored.filter(g=>Math.min(9,Math.floor(Math.max(g.pick.p,100-g.pick.p)/10))===lo/10);
@@ -95,7 +98,7 @@ async function refresh(){
  const r=await fetch('https://raw.githubusercontent.com/dntprbs-maker/kbo-toto-auto/main/kbl/games.json?t='+Math.floor(Date.now()/60000),{cache:'no-store',signal:AbortSignal.timeout(15000)});
  if(!r.ok)throw Error();
  const next=await r.json();if(!next.games?.length)throw Error();
- data=next;draw();$('state').textContent='수집 '+fmt(data.at)+' · 1분마다 확인'+(data.checked?'':' · 배당 조회 실패')+(Date.now()-Date.parse(data.at)>3600000?' · 수집 지연':'');
+ if(data?.at>next.at)throw Error();data=next;draw();$('state').textContent='수집 '+fmt(data.at)+' · 1분마다 확인'+(data.checked?'':' · 배당 조회 실패')+(Date.now()-Date.parse(data.at)>3600000?' · 수집 지연':'');
  try{localStorage.setItem('kbl1',JSON.stringify(data))}catch{}
  }catch{$('state').textContent=data?'갱신 실패 · 마지막 수집 '+fmt(data.at):'연결 실패 · 1분 뒤 다시 확인합니다.'}
 }
