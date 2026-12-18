@@ -10,8 +10,21 @@ nav{display:flex;gap:6px;margin:18px 0 10px}button{background:white;border:0;bor
 article{background:white;border-radius:16px;margin:12px 0;padding:16px;border:1px solid #dce4eb}
 section{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;text-align:center;gap:8px;font-weight:bold;font-size:clamp(15px,3vw,20px);margin:14px 0}
 em{font-style:normal;color:#12645d}footer{border-top:1px solid #e5eaf0;padding-top:10px}details{margin-top:18px;color:#40566a}summary{cursor:pointer}
+
+#compare{background:white;padding:16px;border-radius:16px;margin-top:14px}
+table{width:100%;border-collapse:collapse;text-align:right;font-size:14px}
+th,td{padding:10px 0;border-bottom:1px solid #e5eaf0}
+th:first-child,td:first-child{text-align:left}
+td:nth-child(2){font-weight:bold;color:#12645d}
+.sim{border-top:1px dashed #cbd5df;margin-top:8px;padding-top:8px;font-size:14px}
+#bands{white-space:pre-line;font-variant-numeric:tabular-nums}
 </style>
 <main><header><strong>KBL　/　남자 프로농구</strong><h1>경기 분석</h1><div id="stats"></div><small>정규시즌 · 경기 전 예측만 집계</small></header>
+<div id="compare"><b>방식별 모의 성적</b>
+<table><thead><tr><th>방식</th><th>적중률</th><th>적중/정산</th><th>관망</th><th>누적 손익</th></tr></thead><tbody id="totals"></tbody></table>
+<small id="risk"></small>
+<details open><summary>승패 확률별 실제 적중률</summary><div id="bands"></div><small>관망을 포함한 전체 승패 예측 중 종료 경기 기준입니다. 표본이 적을수록 결과가 크게 달라질 수 있습니다.</small></details>
+<details><summary>모의 실험과 관망 기준</summary>각 방식에 독립적으로 가상 1,000점씩 적용합니다. 승패는 예측 확률 60% 이상, 핸디캡은 예상 홈 점수 차에 홈 핸디캡을 더한 값의 절댓값이 4점 이상, 언더오버는 예상 합계와 기준이 6점 이상 차이 날 때 기록합니다. 임시 실험 기준이며 성능은 검증 중입니다. 양 팀의 직전 최대 10경기 득점과 상대 실점 평균에 홈 +1점, 원정 −1점을 반영합니다. 각 팀 5경기 미만 또는 배당 미확인은 관망합니다. 경기 전 36시간 이내에 다시 평가하고 최초 모의 선택과 배당을 고정합니다. 관망·환급·결과 대기는 적중률에서 제외합니다. 적중 시 배당에서 원금을 뺀 이익, 실패 시 −1,000점, 동점 기준 환급은 0점입니다. 최대 하락은 경기 시작순 누적 점수의 고점 대비 최대 감소입니다.</details></div>
 <nav><button>오늘</button><button>예정</button><button>결과</button><button>예측 기록</button></nav>
 <div id="state" role="status">경기 정보를 확인하고 있습니다.</div>
 <details><summary>승패 예측과 배당 읽는 법</summary>왼쪽은 홈, 오른쪽은 원정입니다. 이번 시즌 종료된 경기로 팀별 전력을 학습하는 로지스틱 회귀 모델에 홈 이점을 반영합니다. 경기 전 36시간 이내 첫 예측을 고정합니다. 추정 확률은 실제 적중률과 다릅니다. 베트맨 일반 승패 배당은 마지막으로 확인한 값이며 현재와 다를 수 있습니다. 모든 시각은 한국 기준입니다.</details>
@@ -20,12 +33,36 @@ em{font-style:normal;color:#12645d}footer{border-top:1px solid #e5eaf0;padding-t
 const $=id=>document.getElementById(id), buttons=[...document.querySelectorAll('button')];
 const fmt=t=>new Date(new Date(t).getTime()+32400000).toISOString().slice(0,16).replace('T',' ');
 let tab=0,data;
+const types={win:'승패',spread:'핸디캡',total:'언더오버'};
+const rate=(n,d)=>d?(100*n/d).toFixed(1)+'%':'—';
+const points=n=>(n>0?'+':'')+n.toLocaleString('ko-KR')+'점';
+function compare(games,scored){
+ $('totals').replaceChildren();
+ const notes=[];
+ for(const [key,name] of Object.entries(types)){
+   const a=games.map(g=>g.sim?.[key]).filter(Boolean);
+   const done=a.filter(e=>['적중','미적중'].includes(e.outcome));
+   const hits=done.filter(e=>e.outcome==='적중').length;
+   let net=0,peak=0,drop=0;
+   for(const e of done){net+=e.net;peak=Math.max(peak,net);drop=Math.max(drop,peak-net)}
+   const row=$('totals').insertRow();
+   for(const value of [name,rate(hits,done.length),hits+'/'+done.length,a.filter(e=>e.reason).length,points(net)])row.insertCell().textContent=value;
+   notes.push(name+' '+a.filter(e=>e.stake&&!e.outcome).length+'건 / '+points(drop));
+ }
+ $('risk').textContent='결과 대기 / 최대 하락 · '+notes.join(' · ');
+ $('bands').textContent=[50,60,70,80,90].map(lo=>{
+   const a=scored.filter(g=>Math.min(9,Math.floor(Math.max(g.pick.p,100-g.pick.p)/10))===lo/10);
+   const n=a.filter(g=>g.hit).length;
+   return (lo===90?'90~100%':lo+'%대')+'　'+rate(n,a.length)+'　('+n+'/'+a.length+'경기)';
+ }).join('\n');
+}
 function draw(){
  if(!data)return;
  const today=fmt(Date.now()).slice(0,10).replaceAll('-','');
  const games=data.games.slice().sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
  const scored=games.filter(g=>typeof g.hit==='boolean'),hits=scored.filter(g=>g.hit).length;
- $('stats').textContent='적중률 '+(scored.length?(100*hits/scored.length).toFixed(1)+'%  ·  '+hits+' / '+scored.length+'경기':'집계 대기')+'　예측 후 결과 대기 '+games.filter(g=>g.pick&&!g.score).length+'경기';
+ compare(games,scored);
+ $('stats').textContent='전체 승패 적중률 '+(scored.length?(100*hits/scored.length).toFixed(1)+'%  ·  '+hits+' / '+scored.length+'경기':'집계 대기')+'　예측 후 결과 대기 '+games.filter(g=>g.pick&&!g.score).length+'경기';
  buttons.forEach((b,i)=>b.setAttribute('aria-pressed',i===tab));
  const rows=games.filter(g=>[g.date===today,!g.score&&g.date>=today,g.score,g.pick][tab]);
  if(tab>=2)rows.reverse();
@@ -38,6 +75,17 @@ function draw(){
  home.textContent=g.home;away.textContent=g.away;result.textContent=g.score?g.score.join(' : '):'VS';
  pred.textContent=g.pick?'예측　'+(g.pick.home?g.home:g.away)+' 승 '+(g.pick.home?g.pick.p:100-g.pick.p).toFixed(1)+'% · '+fmt(g.pick.at).slice(5)+(g.score?(g.hit?' · 적중':' · 미적중'):''):g.score?'사전 예측 없음':'예측 대기';
  market.textContent=g.market?'일반 승패　'+g.market.odds.join(' / ')+' · '+g.market.round+'회 · '+fmt(g.market.seen).slice(5):'일반 승패　배당 미확인';
+ for(const [key,name] of Object.entries(types)){
+   const e=g.sim?.[key],line=e?.odds?e:g.lines?.[key];
+   if(!e&&!line)continue;
+   const div=document.createElement('div');div.className='sim';
+   const basis=key==='win'||!line?'':key==='spread'?' 홈 '+(line.line>0?'+':'')+line.line:' '+line.line;
+   const label=e?.side===undefined?'':key==='total'?['언더','오버'][e.side]:[g.home,g.away][e.side];
+   const estimate=e?.estimate==null?'':' · '+(key==='win'?'승률 '+e.estimate+'%':(key==='spread'?'홈 예상 차 ':'예상 합계 ')+e.estimate+'점');
+   div.textContent=name+basis+'　'+(!e?'사전 기록 없음':e.reason?'관망 · '+e.reason:label+' × '+e.odds[e.side]+' · '+(e.outcome?e.outcome+' '+points(e.net):'모의 결과 대기'))+estimate;
+   if(e?.stake){const stamp=document.createElement('small');stamp.textContent='기록 '+fmt(e.at)+' · '+e.round+'회';div.append(document.createElement('br'),stamp)}
+   card.append(div);
+ }
  $('list').append(card);
  }
 }

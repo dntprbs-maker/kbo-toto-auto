@@ -1,3 +1,4 @@
+import {simulate} from './kbl-sim.mjs';
 
 async function bet(gmTs){
 const r=await fetch('https://www.betman.co.kr/buyPsblGame/gameInfoInq.do',{method:'POST',headers:{'Content-Type':'application/json','Accept':'*/*','User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'},body:JSON.stringify({gmId:'G101',gmTs,gameYear:'',_sbmInfo:{_sbmInfo:{debugMode:'false'}}}),signal:AbortSignal.timeout(15000)});
@@ -37,14 +38,18 @@ for(const round of rounds){
  try{rows=await bet(round);if(!rows.length)continue}catch{continue}
  latest=Math.max(latest,round);checked++;
  const unmatched=[]; for(const x of rows){
- if(x.itemCode!=='BK'||x.leagueName!=='KBL'||x.betNm!=='농구 승패'||x.betTypNm!=='일반 승패')continue;
+ if(x.itemCode!=='BK'||x.leagueName!=='KBL'||!['3','6','80'].includes(x.betId))continue;
+ const kind={'3':'win','6':'spread','80':'total'}[x.betId];
+ if(kind==='total'&&(x.winTxt!=='언더'||x.loseTxt!=='오버'))continue;
+ const line=kind==='win'?0:+x.winHandi;
+ if(!Number.isFinite(line)||(kind==='total'&&line<=0)||(kind==='spread'&&line!==-x.loseHandi))continue;
  const dt=new Date(+x.gameDate+32400000).toISOString().replace(/\D/g,'');
  const date=dt.slice(0,8),time=dt.slice(8,12);
  if(date<from||date>to)continue;
  const match=games.filter(g=>g.date===date&&g.time===time&&+g.h===+x.homeId&&+g.a===+x.awayId);
  if(match.length!==1){unmatched.push({round,date,time,home:x.homeName,away:x.awayName});continue}
  const odds=[+x.winAllot,+x.loseAllot];
- match[0].offers.push({round,seq:x.matchSeq,odds:odds.every(n=>Number.isFinite(n)&&n>1)&&x.gameReject==='0'&&x.buyReject==='0'?odds:null});
+ match[0].offers.push({kind,line,end:+x.endDate,round,seq:x.matchSeq,odds:odds.every(n=>Number.isFinite(n)&&n>1)&&x.gameReject==='0'&&x.buyReject==='0'?odds:null});
  }}
 
 const old=new Map(prev.games.map(g=>[g.id,g]));
@@ -54,7 +59,12 @@ games.sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time));
 for(const g of games){
  const o=old.get(g.id);
  const same=o&&o.h===g.h&&o.a===g.a&&o.date===g.date&&o.time===g.time;
- const odds=g.offers.filter(x=>x.odds).at(-1);
+ const prices={};
+ for(const x of g.offers){
+   if(!prices[x.kind]||prices[x.kind].round<=x.round)prices[x.kind]=x;
+ }
+ const odds=g.offers.filter(x=>x.kind==='win'&&x.odds).at(-1);
+ g.lines=Object.fromEntries(Object.entries(prices).filter(([,x])=>x.odds));
  g.market=odds?{...odds,seen:same&&o.market?.round===odds.round&&String(o.market.odds)===String(odds.odds)?o.market.seen:at}:same?o.market:null;
  delete g.offers;
  const start=Date.parse(g.date.slice(0,4)+'-'+g.date.slice(4,6)+'-'+g.date.slice(6)+'T'+g.time.slice(0,2)+':'+g.time.slice(2)+':00+09:00');
@@ -69,11 +79,13 @@ for(const g of games){
  }else if(!g.pick&&start>Date.now()+60000&&start-now<36*3600000){
    g.pick={home:p>=.5,p:Math.round(p*1000)/10,at};
  }
+ g.sim=simulate(g,same?o.sim:null,games,prices,start,at);
  old.delete(g.id);
 }
-games.push(...[...old.values()].filter(g=>g.score));
+games.push(...[...old.values()].filter(g=>g.score||g.sim));
 const data={at,round:latest,checked,games};
 console.log(at,latest,checked,games.length,games.filter(g=>g.market).length,games.filter(g=>g.pick).length,games.filter(g=>g.date===today));
+if(process.argv.includes('--inspect'))console.log(JSON.stringify(games.filter(g=>g.date>=today&&g.date<=day(now+86400000)).map(g=>[g.home,g.lines,g.sim])));
 if(process.argv.includes('--publish')){
  const content=Buffer.from(JSON.stringify(data)).toString('base64');
  const r=gh(['--method','PUT','--input','-'],JSON.stringify({message:'KBL schedule and predictions [skip ci]',branch:'main',sha:file?.sha,content}));
