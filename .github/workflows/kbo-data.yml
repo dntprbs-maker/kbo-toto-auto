@@ -1,0 +1,42 @@
+name: Publish KBO data
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'statiz.html'
+      - 'odds.html'
+      - 'scores.json'
+      - 'standings/mykbostats_*.json'
+      - 'scripts/web-data.mjs'
+      - '.github/workflows/kbo-data.yml'
+permissions:
+  contents: write
+concurrency:
+  group: kbo-live-data
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+      - name: Publish validated JSON without a site deployment
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code origin refs/heads/live-data; then
+            git fetch --depth=1 origin refs/heads/live-data:refs/remotes/origin/live-data
+            git worktree add --detach _feed refs/remotes/origin/live-data
+          else
+            test "$?" = 2
+            git worktree add --orphan -b live-data _feed
+          fi
+          node scripts/web-data.mjs
+          git -C _feed add index.json statiz.json odds.json manifest.json vercel.json
+          if git -C _feed diff --cached --quiet; then exit 0; fi
+          git -C _feed -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Publish validated data for $(git rev-parse HEAD)"
+          git -C _feed push origin HEAD:refs/heads/live-data

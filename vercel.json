@@ -5,5 +5,7 @@
       "web-production": true,
       "web-preview/**": true
     }
-  }
+  },
+  "buildCommand": "node scripts/web-data.mjs --build",
+  "outputDirectory": "dist"
 }

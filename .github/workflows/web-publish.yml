@@ -32,7 +32,7 @@ jobs:
               base=$(git merge-base origin/main HEAD)
             fi
           fi
-          if git diff --quiet "$base" HEAD -- '*.html' '*.css' '*.js' '*.mjs' '*.svg' '*.png' '*.webp' '*.ico' '*.jpg' '*.woff*' '*.webmanifest' public api vercel.json ':(exclude)scripts' ':(exclude)backup' ':(exclude)test_*'; then
+          if git diff --quiet "$base" HEAD -- site public api profile.png vercel.json scripts/web-data.mjs; then
             echo 'No web changes. No Vercel push.'
             exit 0
           else
